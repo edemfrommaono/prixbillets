@@ -1,0 +1,106 @@
+version: '3.8'
+
+services:
+  # Frontend - Next.js
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    command: npm run dev
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules
+      - ./packages:/packages
+    depends_on:
+      - api
+    networks:
+      - airwatch-network
+
+  # Backend - FastAPI
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/airwatch
+      - REDIS_URL=redis://redis:6379/0
+      - SEARCH_URL=http://meilisearch:7700
+      - MEILI_MASTER_KEY=masterKey
+    volumes:
+      - ./apps/api:/app
+      - ./packages:/packages
+    depends_on:
+      - postgres
+      - redis
+      - meilisearch
+    networks:
+      - airwatch-network
+
+  # Worker - Celery
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    command: celery -A celery_app worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/airwatch
+      - REDIS_URL=redis://redis:6379/0
+      - SEARCH_URL=http://meilisearch:7700
+      - MEILI_MASTER_KEY=masterKey
+    volumes:
+      - ./apps/worker:/app
+      - ./packages:/packages
+    depends_on:
+      - postgres
+      - redis
+      - meilisearch
+    networks:
+      - airwatch-network
+
+  # Database - PostgreSQL
+  postgres:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=airwatch
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - airwatch-network
+
+  # Message Broker - Redis
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - airwatch-network
+
+  # Search Engine - Meilisearch
+  meilisearch:
+    image: getmeili/meilisearch:v1.3
+    environment:
+      - MEILI_MASTER_KEY=masterKey
+    ports:
+      - "7700:7700"
+    volumes:
+      - meili_data:/meili_data
+    networks:
+      - airwatch-network
+
+networks:
+  airwatch-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  meili_data:
